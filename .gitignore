@@ -1,0 +1,9 @@
+/target
+out/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json

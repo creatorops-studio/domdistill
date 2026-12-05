@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CreatorOps Studio — Free tools for AI agents</title>
+  <meta name="description" content="Free offline Rust tools for AI agents: fill PDF forms, render banners, master podcasts, validate Figma layouts, build pitch decks, and distill HTML.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/assets/main.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; color: #0f172a; }
+    header { background: #0f172a; color: #fff; padding: 16px 24px; }
+    nav a { color: #e2e8f0; margin-right: 18px; text-decoration: none; }
+    main { max-width: 760px; margin: 0 auto; padding: 24px; }
+    .hidden { display: none; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+  </style>
+  <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"WebSite","name":"CreatorOps Studio","url":"https://creatorops-studio.pages.dev","potentialAction":{"@type":"SearchAction","target":"https://creatorops-studio.pages.dev/search?q={search_term_string}","query-input":"required name=search_term_string"}}
+  </script>
+  <script>
+    // Analytics stub — never executed by domdistill, pruned from the tree.
+    window.__tracking = { id: "UA-000000-1", events: ["pageview", "click", "scroll"] };
+    function track(e) { console.log("track", e); }
+  </script>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="icon-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></symbol>
+      <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 11h11.17l-4.88-4.88L12.7 4.7 19 11l-6.3 6.3-1.41-1.41L16.17 13H5v-2z"/></symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+    </defs>
+  </svg>
+</head>
+<body class="page docs-page" data-page="ai-tools" data-theme="light" data-tracking-id="UA-000000-1">
+  <div class="hidden" aria-hidden="true">
+    <a href="/secret">Hidden link that must never appear in the tree</a>
+    <button>Hidden button</button>
+  </div>
+  <header class="site-header sticky top-0 z-50 bg-slate-900 text-white shadow-lg">
+    <nav aria-label="Main" class="main-nav flex items-center gap-4 px-6 py-4 max-w-7xl mx-auto">
+      <a href="/" class="logo font-bold text-lg tracking-tight">CreatorOps Studio</a>
+      <a href="/ai-tools/" class="nav-link hover:text-sky-300 transition-colors">AI Tools</a>
+      <a href="/products/pdf-form-filler/" class="nav-link hover:text-sky-300 transition-colors">PDF Form Filler</a>
+      <a href="/products/bannerchart/" class="nav-link hover:text-sky-300 transition-colors">BannerChart</a>
+      <a href="/products/lufskit/" class="nav-link hover:text-sky-300 transition-colors">LufsKit</a>
+      <a href="/products/uivalid/" class="nav-link hover:text-sky-300 transition-colors">uivalid</a>
+      <a href="/products/deckit/" class="nav-link hover:text-sky-300 transition-colors">deckit</a>
+    </nav>
+    <form role="search" action="/search" method="get" class="search-form px-6 pb-4 max-w-7xl mx-auto">
+      <label for="q">Search the docs</label>
+      <input id="q" name="q" type="search" placeholder="Search tools, guides, examples" class="search-input w-full rounded px-3 py-2 text-slate-900">
+      <button type="submit" class="search-btn bg-sky-500 hover:bg-sky-400 rounded px-4 py-2">Search</button>
+    </form>
+  </header>
+  <main class="content max-w-3xl mx-auto px-6 py-8 prose prose-slate">
+    <h1 class="text-4xl font-extrabold tracking-tight text-slate-900 mb-4">Free tools built especially for AI agents</h1>
+    <p>No human UI, no cloud, no API key, no account, no sign-up. Every tool is a
+    single static binary you can run offline, with an MCP server so Claude Code,
+    Cursor and Codex can call it directly.</p>
+    <p>Read the <a href="/ai-tools/#getting-started">getting started guide</a> or
+    jump straight to the <a href="https://github.com/creatorops-studio">GitHub
+    organisation</a> where every tool lives under the MIT licence.</p>
+
+    <h2 id="getting-started" class="text-2xl font-bold mt-10 mb-3 scroll-mt-20">Getting started</h2>
+    <p>Install any tool with one command. No package manager beyond Cargo:</p>
+    <pre><code>cargo install --git https://github.com/creatorops-studio/pdf-form-filler</code></pre>
+    <p>Each tool ships a demo, a benchmark command that prints real measured
+    numbers, and a release binary for Linux x86_64.</p>
+    <ul>
+      <li><a href="/products/pdf-form-filler/">pdf-form-filler</a> — fill PDF forms from JSON</li>
+      <li><a href="/products/bannerchart/">BannerChart</a> — banners, charts and infographics from JSON</li>
+      <li><a href="/products/lufskit/">LufsKit</a> — podcast mastering to −16 LUFS</li>
+      <li><a href="/products/uivalid/">uivalid</a> — validate Figma UI layouts</li>
+      <li><a href="/products/deckit/">deckit</a> — pitch decks from JSON</li>
+    </ul>
+
+    <h2 id="why-offline" class="text-2xl font-bold mt-10 mb-3 scroll-mt-20">Why offline matters</h2>
+    <p>An agent that shells out to a cloud API for every small job pays for it
+    three times: latency, money, and tokens. A local binary that takes a JSON
+    spec and returns JSON costs none of those. The tools in this suite are
+    built to be called by agents, not clicked by humans — the command line
+    <em>is</em> the interface.</p>
+    <p>That is also why every tool reports its own token saving honestly. We
+    measure the spec against the script an agent would otherwise write, print
+    both numbers, and say so plainly when the saving is below our own 3×
+    target. See the <a href="/ai-tools/#benchmarks">benchmarks section</a>
+    for the method.</p>
+
+    <h2 id="plans" class="text-2xl font-bold mt-10 mb-3 scroll-mt-20">Plans</h2>
+    <table class="min-w-full divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+      <thead><tr><th>Plan</th><th>Price</th><th>What you get</th></tr></thead>
+      <tbody>
+        <tr><td>Free</td><td>$0</td><td>Every CLI, MIT licence, offline forever</td></tr>
+        <tr><td>Pro</td><td>$10–29/month</td><td>Template packs, brand kits, Cloud API</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="newsletter" class="text-2xl font-bold mt-10 mb-3 scroll-mt-20">Stay in the loop</h2>
+    <p>New tools ship every week. Leave an email and we will tell you when the
+    next one lands — no spam, one email per release at most.</p>
+    <form action="/subscribe" method="post" class="subscribe-form mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-6" data-form="newsletter" method="post">
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" placeholder="you@example.com" required>
+      <label for="interest">I am most interested in</label>
+      <select id="interest" name="interest">
+        <option value="pdf">PDF tools</option>
+        <option value="design">Design tools</option>
+        <option value="audio">Audio tools</option>
+        <option value="all">All of them</option>
+      </select>
+      <label><input type="checkbox" name="weekly" checked> Send me the weekly release notes</label>
+      <button type="submit">Subscribe</button>
+    </form>
+
+    <h2 id="faq" class="text-2xl font-bold mt-10 mb-3 scroll-mt-20">Frequently asked questions</h2>
+    <h3>Do the tools phone home?</h3>
+    <p>No. The free tools contain no network code at all. The future Pro
+    licence check is the only online call, and it is not in the free build.</p>
+    <h3>Can I use them commercially?</h3>
+    <p>Yes — MIT licence. Pro is a separate commercial licence, coming later.</p>
+    <h3>What if a page is rendered by JavaScript?</h3>
+    <p>Use a real browser (Playwright) to render it first, then feed the
+    resulting HTML to domdistill. The tool distills static HTML; it does not
+    pretend to be a browser.</p>
+  </main>
+  <aside aria-label="Related" class="related max-w-3xl mx-auto px-6 pb-8">
+    <h2>Related reading</h2>
+    <ul>
+      <li><a href="/blog/why-headless-tools/">Why headless tools beat browser automation</a></li>
+      <li><a href="/blog/token-economics/">The token economics of agent tooling</a></li>
+    </ul>
+  </aside>
+  <footer class="site-footer border-t border-slate-200 bg-slate-50 px-6 py-8 text-sm text-slate-600">
+    <p>CreatorOps Studio — free tools for AI agents.</p>
+    <a href="/terms/">Terms</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="https://github.com/creatorops-studio">GitHub</a>
+  </footer>
+  <script src="/assets/app.js"></script>
+  <noscript><p>JavaScript is disabled; the page still works.</p></noscript>
+</body>
+</html>
