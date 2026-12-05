@@ -1,4 +1,4 @@
-# SEO page content — domdistill (for https://creatorops-studio.pages.dev/products/domdistill)
+# SEO page content — domdistill (for https://creatorops-studio.com/products/domdistill)
 # Prepared by the free-round builder. The SEO team adds this page to the
 # website AFTER the repo is live. Do not publish before the repo exists.
 
@@ -7,7 +7,7 @@
 - Title: domdistill — Free Open-Source DOM-to-Action Distiller CLI for AI Agents | CreatorOps Studio
 - Meta description: Distill raw HTML into a compact action tree + Markdown with a free offline Rust CLI. MCP server for Claude Code, Cursor & Codex. No browser, no cloud, no API key. MIT licensed.
 - Keywords: html to markdown cli, dom distiller, accessibility tree cli, html to action tree, playwright alternative, jina reader alternative, html distiller rust, mcp html, claude code html
-- Canonical: https://creatorops-studio.pages.dev/products/domdistill
+- Canonical: https://creatorops-studio.com/products/domdistill
 - Repo: https://github.com/creatorops-studio/domdistill
 
 ## JSON-LD (SoftwareApplication)
@@ -21,7 +21,7 @@
   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "license": "https://opensource.org/licenses/MIT",
   "programmingLanguage": "Rust",
-  "url": "https://creatorops-studio.pages.dev/products/domdistill",
+  "url": "https://creatorops-studio.com/products/domdistill",
   "downloadUrl": "https://github.com/creatorops-studio/domdistill",
   "softwareVersion": "0.1.0",
   "description": "Free open-source DOM-to-action distiller CLI for AI agents — turn raw HTML into a compact action tree + Markdown, offline, in Rust. MCP server included."

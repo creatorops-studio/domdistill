@@ -7,7 +7,7 @@ domdistill — Jina AI Reader for AI Agents: Distill any page's raw HTML into a 
 
 > **Why this exists:** every AI coding agent that needs to work with a web page pastes the raw HTML into the chat — 10,000–100,000 tokens of markup, scripts, styles and tracking pixels — or spins up a whole Chromium + Playwright just to get an accessibility snapshot. `domdistill` turns that job into one command on HTML you already have: a compact action tree (links, buttons, inputs, headings, landmarks, with accessible names) plus the main content as Markdown, pruned to a token budget you set.
 
-Made by [CreatorOps Studio](https://creatorops-studio.pages.dev) — free tools for AI agents. Product page: [creatorops-studio.pages.dev/products/domdistill](https://creatorops-studio.pages.dev/products/domdistill).
+Made by [CreatorOps Studio](https://creatorops-studio.com) — free tools for AI agents. Product page: [creatorops-studio.com/products/domdistill](https://creatorops-studio.com/products/domdistill).
 
 ## What this tool does NOT do — read this first
 

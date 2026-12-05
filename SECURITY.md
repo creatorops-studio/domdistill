@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Do not open a public issue. Email the maintainer via the contact listed on
-https://creatorops-studio.pages.dev and describe the issue, the affected
+https://creatorops-studio.com and describe the issue, the affected
 version, and steps to reproduce. We will acknowledge within 5 business days.
 
 ## Scope notes
