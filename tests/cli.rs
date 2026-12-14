@@ -2,10 +2,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join("debug")
-        .join("domdistill")
+    PathBuf::from(env!("CARGO_BIN_EXE_domdistill"))
 }
 
 fn sample() -> PathBuf {
@@ -181,4 +178,67 @@ fn benchmark_runs_and_reports_token_savings() {
     assert!(t["savings_vs_raw_html"].as_f64().unwrap() > 1.0);
     assert!(t["savings_vs_playwright_snapshot"].as_f64().unwrap() > 1.0);
     assert_eq!(v["distill_ms"].as_array().unwrap().len(), 3);
+}
+
+fn from_stdin(args: &[&str], html: &str) -> serde_json::Value {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(bin())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(html.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn form_names_preserve_captions_not_prefilled_values() {
+    let html = r#"<main><input type="password" value="sample-pass">
+        <input type="email" value="sample@example.org">
+        <input placeholder="Search" value="sample-query">
+        <input type="submit" value="Apply"><input type="image" alt="Send"></main>"#;
+    let actions = from_stdin(&["list-actions", "-"], html);
+    assert_eq!(actions.as_array().unwrap().len(), 5);
+    assert!(actions[0]["name"].is_null() && actions[1]["name"].is_null());
+    assert_eq!(actions[2]["name"], "Search");
+    assert_eq!(actions[3]["name"], "Apply");
+    assert_eq!(actions[4]["name"], "Send");
+    let both = from_stdin(&["distill", "-", "--format", "both"], html);
+    for sample in ["sample-pass", "sample@example.org", "sample-query"] {
+        assert!(!both.to_string().contains(sample));
+    }
+}
+
+#[test]
+fn captions_exclude_hidden_descendants_and_keep_word_breaks() {
+    let html = r#"<main>
+        <h1>Hello<br>world</h1>
+        <p>Open <a href="/docs">Guide<span style="display: none !important">OLD</span></a></p>
+        <button>Pay<span aria-hidden="true">OLD</span></button>
+        <label for="id">Postal code<span hidden>OLD</span></label><input id="id">
+        <button style=" VISIBILITY : Hidden ">OLD</button>
+        <button style="--display:none">Keep</button></main>"#;
+    let actions = from_stdin(&["list-actions", "-"], html);
+    assert_eq!(actions.as_array().unwrap().len(), 4);
+    assert_eq!(actions[0]["name"], "Guide");
+    assert_eq!(actions[1]["name"], "Pay");
+    assert_eq!(actions[2]["name"], "Postal code");
+    assert_eq!(actions[3]["name"], "Keep");
+    let both = from_stdin(&["distill", "-", "--format", "both"], html);
+    assert!(!both.to_string().contains("OLD"));
+    assert!(both["tree"].to_string().contains("Hello world"));
 }

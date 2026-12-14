@@ -157,6 +157,7 @@ fn truncate(s: &str, max: usize) -> (String, bool) {
 
 /// Context shared by one distillation walk.
 struct Ctx {
+    blocks: HashSet<(String, String)>,
     /// id -> cleaned text (first 200 chars) of the element with that id,
     /// for `aria-labelledby` resolution.
     id_text: HashMap<String, String>,
@@ -168,6 +169,9 @@ struct Ctx {
 
 /// Tags that are never walked (their subtrees are dropped entirely).
 fn is_pruned(tag: &str, el: &scraper::node::Element) -> bool {
+    static_excluded(tag) || hidden(el)
+}
+fn static_excluded(tag: &str) -> bool {
     matches!(
         tag,
         "script"
@@ -189,7 +193,11 @@ fn is_pruned(tag: &str, el: &scraper::node::Element) -> bool {
             | "hr"
             | "br"
             | "wbr"
-    ) || el.attr("hidden").is_some()
+    )
+}
+fn hidden(el: &scraper::node::Element) -> bool {
+    let tag = el.name();
+    el.attr("hidden").is_some()
         || el
             .attr("aria-hidden")
             .map(|v| v.eq_ignore_ascii_case("true"))
@@ -197,8 +205,17 @@ fn is_pruned(tag: &str, el: &scraper::node::Element) -> bool {
         || el
             .attr("style")
             .map(|s| {
-                let l = s.to_ascii_lowercase();
-                l.contains("display:none") || l.contains("visibility:hidden")
+                s.split(';').any(|decl| {
+                    let Some((property, value)) = decl.split_once(':') else {
+                        return false;
+                    };
+                    let value = value.split('!').next().unwrap_or("").trim();
+                    (property.trim().eq_ignore_ascii_case("display")
+                        && value.eq_ignore_ascii_case("none"))
+                        || (property.trim().eq_ignore_ascii_case("visibility")
+                            && (value.eq_ignore_ascii_case("hidden")
+                                || value.eq_ignore_ascii_case("collapse")))
+                })
             })
             .unwrap_or(false)
         || (tag == "input"
@@ -248,57 +265,190 @@ fn known_role(role: &str) -> bool {
     )
 }
 
-/// Accessible name for an element: aria-label, aria-labelledby, <label
-/// for>, wrapping <label>, in that order. Returns None when nothing names
-/// it (the caller falls back to text / title / placeholder / value).
-fn accessible_name(el: &ElementRef, ctx: &Ctx) -> Option<String> {
-    if let Some(label) = el.attr("aria-label") {
-        let t = clean_text(label);
-        if !t.is_empty() {
-            let (t, trunc) = truncate(&t, MAX_NAME_CHARS);
-            if trunc {
-                // Counting truncation here needs &mut ctx; callers pass the
-                // already-truncated name through truncate_field instead.
-                let _ = trunc;
+/// Text for accessible names and link captions. A raw descendant-text
+/// iterator would reintroduce pruned labels, icons and script bodies.
+fn caption_text(el: &ElementRef) -> String {
+    caption(el, &HashSet::new(), false)
+}
+// Collapse HTML spacing, not author-supplied non-breaking spaces.
+fn label_text(raw: &str) -> String {
+    raw.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// Narrow spacing hint, not a CSS engine: only literal ".class > tag"
+// selectors with display:block/inline-block, no imports or generated content.
+fn block_rules(doc: &Html) -> HashSet<(String, String)> {
+    let mut rules = HashSet::new();
+    for style in doc.select(&Selector::parse("style").unwrap()).take(16) {
+        if style.attr("media").is_some() || style.attr("disabled").is_some() {
+            continue;
+        }
+        for text in style.text() {
+            if text.len() > 65536 || text.contains('@') {
+                continue;
             }
-            return Some(t);
+            for rule in text.split('}').take(256) {
+                let Some((selector, body)) = rule.split_once('{') else {
+                    continue;
+                };
+                let Some((class, tag)) = selector
+                    .trim()
+                    .strip_prefix('.')
+                    .and_then(|s| s.split_once('>'))
+                else {
+                    continue;
+                };
+                let (class, tag) = (class.trim(), tag.trim());
+                if [class, tag].iter().any(|t| {
+                    t.is_empty()
+                        || t.len() > 64
+                        || !t
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                }) {
+                    continue;
+                }
+                let k = (class.to_string(), tag.to_ascii_lowercase());
+                if let Some(block) = display_block(body) {
+                    if block {
+                        rules.insert(k);
+                    } else {
+                        rules.remove(&k);
+                    }
+                }
+            }
         }
     }
-    if let Some(ids) = el.attr("aria-labelledby") {
-        let mut parts: Vec<&str> = Vec::new();
-        for id in ids.split_whitespace() {
-            if let Some(t) = ctx.id_text.get(id) {
-                parts.push(t.as_str());
+    rules
+}
+fn display_block(s: &str) -> Option<bool> {
+    s.split(';').rev().find_map(|part| {
+        let (k, v) = part.split_once(':')?;
+        if !k.trim().eq_ignore_ascii_case("display") {
+            return None;
+        }
+        let value = v.split('!').next()?.trim();
+        Some(value.eq_ignore_ascii_case("block") || value.eq_ignore_ascii_case("inline-block"))
+    })
+}
+fn caption(el: &ElementRef, rules: &HashSet<(String, String)>, include_hidden: bool) -> String {
+    fn collect(
+        el: &ElementRef,
+        out: &mut String,
+        depth: usize,
+        rules: &HashSet<(String, String)>,
+        include_hidden: bool,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for child in el.children() {
+            if let Node::Text(text) = child.value() {
+                out.push_str(&text.text);
+            } else if let Some(elem) = ElementRef::wrap(child) {
+                let tag = elem.value().name();
+                if tag == "br" {
+                    out.push(' ');
+                } else if !static_excluded(tag) && (include_hidden || !hidden(elem.value())) {
+                    match tag {
+                        // Do not turn field contents or option lists into a label.
+                        "textarea" | "select" | "input" => (),
+                        "img" => {
+                            if let Some(alt) = elem.attr("alt") {
+                                out.push(' ');
+                                out.push_str(alt);
+                                out.push(' ');
+                            }
+                        }
+                        _ => {
+                            let separated = elem
+                                .attr("style")
+                                .and_then(display_block)
+                                .unwrap_or_else(|| {
+                                    !rules.is_empty()
+                                        && el.value().classes().take(32).any(|c| {
+                                            c.len() <= 64
+                                                && tag.len() <= 64
+                                                && rules.contains(&(c.to_string(), tag.to_string()))
+                                        })
+                                });
+                            if separated {
+                                out.push(' ')
+                            }
+                            collect(&elem, out, depth + 1, rules, include_hidden);
+                            if separated {
+                                out.push(' ')
+                            }
+                        }
+                    }
+                }
             }
         }
-        let joined = clean_text(&parts.join(" "));
-        if !joined.is_empty() {
-            let (t, _) = truncate(&joined, MAX_NAME_CHARS);
-            return Some(t);
+    }
+    let mut text = String::new();
+    collect(el, &mut text, 0, rules, include_hidden);
+    label_text(&text)
+}
+
+/// A bounded static subset of the accessible-name algorithm. A text
+/// reference takes priority over aria-label. Ignore repeated references.
+fn accessible_name(el: &ElementRef, ctx: &Ctx) -> Option<String> {
+    if let Some(ids) = el.attr("aria-labelledby") {
+        let mut seen = HashSet::new();
+        let mut parts = Vec::new();
+        for id in ids.split_whitespace() {
+            if let Some(text) = ctx.id_text.get(id) {
+                if !text.is_empty() && seen.insert(id) {
+                    parts.push(text.as_str());
+                    if parts.len() >= MAX_NAME_CHARS {
+                        break;
+                    }
+                }
+            }
         }
+        if !parts.is_empty() {
+            return Some(truncate(&parts.join(" "), MAX_NAME_CHARS).0);
+        }
+    }
+    if let Some(name) = name_attr(el, "aria-label") {
+        return Some(name);
+    }
+    if !matches!(
+        el.value().name(),
+        "input" | "textarea" | "button" | "select"
+    ) {
+        return None;
     }
     if let Some(id) = el.value().id() {
-        if let Some(l) = ctx.label_for.get(id) {
-            let (t, _) = truncate(l, MAX_NAME_CHARS);
-            return Some(t);
+        if let Some(label) = ctx.label_for.get(id) {
+            return Some(label.clone());
         }
     }
-    if let Some(parent) = el.parent().and_then(ElementRef::wrap) {
+    for parent in el.ancestors().filter_map(ElementRef::wrap).take(MAX_DEPTH) {
         if parent.value().name() == "label" {
-            let t = clean_text(&parent.text().collect::<String>());
-            if !t.is_empty() {
-                let (t, _) = truncate(&t, MAX_NAME_CHARS);
-                return Some(t);
+            // An explicit association is resolved by the pre-pass, never
+            // implicitly assign a different control's label to this one.
+            if parent.attr("for").is_none() {
+                let text = caption(&parent, &ctx.blocks, false);
+                if !text.is_empty() {
+                    return Some(truncate(&text, MAX_NAME_CHARS).0);
+                }
             }
+            break;
         }
     }
     None
 }
 
+fn name_attr(el: &ElementRef, key: &str) -> Option<String> {
+    let text = label_text(el.attr(key)?);
+    (!text.is_empty()).then(|| truncate(&text, MAX_NAME_CHARS).0)
+}
+
 /// Own text of an element (all descendant text, whitespace-collapsed),
 /// truncated to `max` chars.
 fn own_text(el: &ElementRef, max: usize, ctx: &mut Ctx) -> Option<String> {
-    let t = clean_text(&el.text().collect::<String>());
+    let t = caption(&el, &ctx.blocks, false);
     if t.is_empty() {
         return None;
     }
@@ -331,7 +481,12 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
     if let Some(role) = el.attr("role").map(|r| r.trim().to_ascii_lowercase()) {
         if known_role(&role) {
             node.role = role;
-            node.name = accessible_name(el, ctx).or_else(|| own_text(el, MAX_NAME_CHARS, ctx));
+            node.name = accessible_name(el, ctx)
+                .or_else(|| match tag {
+                    "textarea" | "select" | "input" => None,
+                    _ => own_text(el, MAX_NAME_CHARS, ctx),
+                })
+                .or_else(|| name_attr(el, "title"));
             if node.role == "heading" {
                 node.level = heading_level(tag);
             }
@@ -345,9 +500,6 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
             let Some(href) = el.attr("href") else {
                 return None; // anchor without href is not interactive
             };
-            if href.trim().is_empty() {
-                return None;
-            }
             node.role = "link".to_string();
             node.name = accessible_name(el, ctx)
                 .or_else(|| own_text(el, MAX_NAME_CHARS, ctx))
@@ -365,7 +517,9 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
         }
         "button" => {
             node.role = "button".to_string();
-            node.name = accessible_name(el, ctx).or_else(|| own_text(el, MAX_NAME_CHARS, ctx));
+            node.name = accessible_name(el, ctx)
+                .or_else(|| own_text(el, MAX_NAME_CHARS, ctx))
+                .or_else(|| name_attr(el, "title"));
             ctx.stats.buttons += 1;
         }
         "input" => {
@@ -380,18 +534,22 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
                 "range" => node.role = "slider".to_string(),
                 _ => node.role = "textbox".to_string(),
             }
+            // Entered data is not an accessible name. Only button captions
+            // deliberately use the value attribute; image buttons use alt.
+            let caption = match itype.as_str() {
+                "submit" | "reset" | "button" => el.attr("value"),
+                "image" => el.attr("alt"),
+                _ => None,
+            };
             node.input_type = Some(itype);
             node.name = accessible_name(el, ctx)
                 .or_else(|| {
-                    el.attr("placeholder")
-                        .map(|p| clean_text(p))
-                        .filter(|p| !p.is_empty())
-                })
-                .or_else(|| {
-                    el.attr("value")
-                        .map(|v| clean_text(v))
+                    caption
+                        .map(|v| truncate(&clean_text(v), MAX_NAME_CHARS).0)
                         .filter(|v| !v.is_empty())
-                });
+                })
+                .or_else(|| name_attr(el, "title"))
+                .or_else(|| name_attr(el, "placeholder"));
             if let Some(p) = el.attr("placeholder") {
                 let p = clean_text(p);
                 if !p.is_empty() {
@@ -402,7 +560,7 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
         }
         "select" => {
             node.role = "combobox".to_string();
-            node.name = accessible_name(el, ctx);
+            node.name = accessible_name(el, ctx).or_else(|| name_attr(el, "title"));
             let sel = Selector::parse("option").unwrap();
             node.options = Some(el.select(&sel).count());
             ctx.stats.inputs += 1;
@@ -410,11 +568,9 @@ fn map_element(el: &ElementRef, ctx: &mut Ctx) -> Option<TreeNode> {
         "textarea" => {
             node.role = "textbox".to_string();
             node.input_type = Some("textarea".to_string());
-            node.name = accessible_name(el, ctx).or_else(|| {
-                el.attr("placeholder")
-                    .map(|p| clean_text(p))
-                    .filter(|p| !p.is_empty())
-            });
+            node.name = accessible_name(el, ctx)
+                .or_else(|| name_attr(el, "title"))
+                .or_else(|| name_attr(el, "placeholder"));
             if let Some(p) = el.attr("placeholder") {
                 let p = clean_text(p);
                 if !p.is_empty() {
@@ -952,6 +1108,7 @@ pub fn parse_tree(html: &str) -> Result<(ActionTree, HashSet<String>), String> {
     check_html_depth(html)?;
     let doc = Html::parse_document(html);
     let mut ctx = Ctx {
+        blocks: block_rules(&doc),
         id_text: HashMap::new(),
         label_for: HashMap::new(),
         stats: Stats {
@@ -967,11 +1124,16 @@ pub fn parse_tree(html: &str) -> Result<(ActionTree, HashSet<String>), String> {
     if let Ok(sel) = Selector::parse("label") {
         for el in doc.select(&sel) {
             if let Some(for_id) = el.attr("for") {
-                let t = clean_text(&el.text().collect::<String>());
+                let t = caption(&el, &ctx.blocks, false);
                 if !t.is_empty() {
-                    ctx.label_for
-                        .entry(for_id.to_string())
-                        .or_insert_with(|| truncate(&t, MAX_NAME_CHARS).0);
+                    let label = ctx.label_for.entry(for_id.to_string()).or_default();
+                    if label.chars().count() < MAX_NAME_CHARS {
+                        if !label.is_empty() {
+                            label.push(' ');
+                        }
+                        label.push_str(&t);
+                        *label = truncate(label, MAX_NAME_CHARS).0;
+                    }
                 }
             }
         }
@@ -985,9 +1147,33 @@ pub fn parse_tree(html: &str) -> Result<(ActionTree, HashSet<String>), String> {
                 if !seen_ids.insert(id.to_string()) {
                     duplicate_ids.insert(id.to_string());
                 }
-                ctx.id_text.entry(id.to_string()).or_insert_with(|| {
-                    truncate(&clean_text(&el.text().collect::<String>()), MAX_NAME_CHARS).0
-                });
+                // Do not expose a textarea's initial contents via an ID reference.
+                if !matches!(
+                    el.value().name(),
+                    "textarea" | "select" | "script" | "style"
+                ) {
+                    let text = if el.value().name() == "input" {
+                        // A checkbox/radio may be named by a label, never by its value.
+                        if el.attr("type").is_some_and(|v| {
+                            v.eq_ignore_ascii_case("checkbox") || v.eq_ignore_ascii_case("radio")
+                        }) {
+                            name_attr(&el, "aria-label")
+                                .or_else(|| ctx.label_for.get(id).cloned())
+                                .unwrap_or_default()
+                        } else {
+                            String::new()
+                        }
+                    } else if static_excluded(el.value().name()) {
+                        String::new()
+                    } else {
+                        truncate(
+                            &caption(&el, &ctx.blocks, hidden(el.value())),
+                            MAX_NAME_CHARS,
+                        )
+                        .0
+                    };
+                    ctx.id_text.entry(id.to_string()).or_insert(text);
+                }
             }
         }
     }
@@ -1229,7 +1415,7 @@ fn inline_into(el: &ElementRef, out: &mut String, depth: usize) {
                 let tag = child_el.value().name();
                 match tag {
                     "a" => {
-                        let text = clean_text(&child_el.text().collect::<String>());
+                        let text = caption_text(&child_el);
                         if text.is_empty() {
                             continue;
                         }
@@ -1629,5 +1815,127 @@ mod tests {
         assert!(md.contains("First paragraph of real content."));
         assert!(md.contains("- One"));
         assert!(!md.contains("Footer text"));
+    }
+}
+
+#[cfg(test)]
+mod static_name_tests {
+    use super::*;
+
+    fn first_name(html: &str) -> Option<String> {
+        list_actions(html).unwrap().remove(0).name
+    }
+
+    #[test]
+    fn references_precede_aria_label_and_duplicate_ids_are_read_once() {
+        let html = r#"<button aria-label="Backup" aria-labelledby="b a b">OK</button>
+            <span id="a">now</span><span id="b">Save</span>"#;
+        assert_eq!(first_name(html).as_deref(), Some("Save now"));
+        assert_eq!(
+            first_name(r#"<button aria-labelledby="missing" aria-label="Backup">OK</button>"#)
+                .as_deref(),
+            Some("Backup")
+        );
+    }
+
+    #[test]
+    fn repeated_explicit_labels_and_wrapping_labels() {
+        let html =
+            r#"<label for="age">Age</label><input id="age"><label for="age">in years</label>"#;
+        assert_eq!(first_name(html).as_deref(), Some("Age in years"));
+        assert_eq!(
+            first_name("<label>住所<span><input></span></label>").as_deref(),
+            Some("住所")
+        );
+        assert_eq!(
+            first_name(r#"<label for="other">Other<input></label>"#),
+            None
+        );
+    }
+
+    #[test]
+    fn wrapped_fields_do_not_supply_initial_content_to_their_name() {
+        let html = "<label>Notes<span><textarea>Prefilled</textarea></span></label>";
+        assert_eq!(first_name(html).as_deref(), Some("Notes"));
+        assert_eq!(
+            first_name("<label>Choice<select><option>One</option></select></label>").as_deref(),
+            Some("Choice")
+        );
+        assert_eq!(
+            first_name(r#"<textarea role="textbox">Prefilled</textarea>"#),
+            None
+        );
+        assert_eq!(
+            first_name(
+                r#"<button aria-labelledby="a">Save</button><textarea id="a">Prefilled</textarea>"#
+            )
+            .as_deref(),
+            Some("Save")
+        );
+    }
+
+    #[test]
+    fn button_image_alt_and_title_fallback() {
+        assert_eq!(
+            first_name(r#"<button title="Fallback"><img alt="Upload"></button>"#).as_deref(),
+            Some("Upload")
+        );
+        assert_eq!(
+            first_name(r#"<button title="Fallback"><img alt=""></button>"#).as_deref(),
+            Some("Fallback")
+        );
+        assert_eq!(
+            first_name(r#"<input title="Name" placeholder="Example" value="Prefilled">"#)
+                .as_deref(),
+            Some("Name")
+        );
+    }
+}
+
+#[cfg(test)]
+mod rebuilt_names {
+    use super::*;
+    fn first(s: &str) -> String {
+        list_actions(s).unwrap()[0].name.clone().unwrap()
+    }
+    #[test]
+    fn empty_link_and_nbsp() {
+        assert_eq!(first("<a href=''>&nbsp;a&nbsp;&nbsp;b</a>"), " a  b");
+        assert!(list_actions("<a>not a link</a>").unwrap().is_empty());
+    }
+    #[test]
+    fn referenced_hidden_subtree() {
+        assert_eq!(
+            first(
+                "<button aria-labelledby='a'>X</button><span id='a' hidden><span hidden>Visible</span><script>BAD</script><textarea>BAD</textarea></span>"
+            ),
+            "Visible"
+        );
+    }
+    #[test]
+    fn collapsed_descendant() {
+        assert_eq!(
+            first("<button>A<span style='visibility:collapse'>BAD</span>B</button>"),
+            "AB"
+        );
+    }
+    #[test]
+    fn control_reference() {
+        assert_eq!(
+            first(
+                "<button aria-labelledby='a'>X</button><input type=checkbox value='BAD' id=a><label for=a>Privacy</label>"
+            ),
+            "Privacy"
+        );
+    }
+    #[test]
+    fn explicit_layout() {
+        assert_eq!(
+            first(
+                "<style>.chunk > em { display:inline-block }</style><button class=chunk><em>one</em><em>two</em></button>"
+            ),
+            "one two"
+        );
+        assert_eq!(first("<button><em>one</em><em>two</em></button>"), "onetwo");
     }
 }

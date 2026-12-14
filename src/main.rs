@@ -232,12 +232,7 @@ fn run(cmd: Commands) -> Result<(), String> {
         }
         Commands::Mcp => mcp::run(),
         Commands::Benchmark { input } => {
-            let path = input.unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("examples")
-                    .join("page.html")
-            });
-            let b = bench::run(&path)?;
+            let b = bench::run(input.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&b).unwrap());
         }
     }

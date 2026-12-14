@@ -161,9 +161,13 @@ fn peak_rss_kb() -> u64 {
     0
 }
 
-pub fn run(path: &Path) -> Result<Benchmark, String> {
-    let html = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+pub fn run(input: Option<&Path>) -> Result<Benchmark, String> {
+    let path = input.unwrap_or_else(|| Path::new("examples/page.html"));
+    let html = match input {
+        Some(user_path) => std::fs::read_to_string(user_path)
+            .map_err(|e| format!("cannot read {}: {e}", user_path.display()))?,
+        None => include_str!("../examples/page.html").to_owned(),
+    };
     let opts = DistillOptions {
         format: OutputFormat::Both,
         budget_tokens: None,
